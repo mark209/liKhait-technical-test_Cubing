@@ -5,23 +5,66 @@ RSpec.describe "Api::Expenses", type: :request do
   let!(:transport_category) { Category.create!(name: "Transport") }
 
   describe "GET /api/expenses" do
-  let!(:expense1) { Expense.create!(description: "Lunch", amount: 100.00, category: food_category, date: Date.today) }
-  let!(:expense2) { Expense.create!(description: "Taxi", amount: 50.00, category: transport_category, date: Date.today) }
+    let!(:older_expense) do
+      Expense.create!(
+        description: "Lunch",
+        amount: 100.00,
+        category: food_category,
+        date: Date.new(2026, 2, 10),
+        created_at: Time.zone.local(2026, 2, 18, 9, 0, 0)
+      )
+    end
+    let!(:newer_expense) do
+      Expense.create!(
+        description: "Taxi",
+        amount: 50.00,
+        category: transport_category,
+        date: Date.new(2026, 2, 18),
+        created_at: Time.zone.local(2026, 2, 10, 9, 0, 0)
+      )
+    end
+    let!(:same_date_expense) do
+      Expense.create!(
+        description: "Coffee",
+        amount: 25.00,
+        category: food_category,
+        date: Date.new(2026, 2, 18),
+        created_at: Time.zone.local(2026, 2, 18, 10, 0, 0)
+      )
+    end
 
     it "returns all expenses with category information" do
       get "/api/expenses"
 
       expect(response).to have_http_status(:success)
       json = JSON.parse(response.body)
-      expect(json.length).to eq(2)
+      expect(json.length).to eq(3)
     end
 
-    it "returns expenses in descending order by created_at" do
+    it "returns expenses in descending order by expense date" do
       get "/api/expenses"
 
       json = JSON.parse(response.body)
-      expect(json.first["id"]).to eq(expense2.id)
-      expect(json.last["id"]).to eq(expense1.id)
+      expect(json.map { |expense| expense["id"] }).to eq(
+        [ same_date_expense.id, newer_expense.id, older_expense.id ]
+      )
+    end
+
+    it "filters monthly expenses by expense date" do
+      Expense.create!(
+        description: "Created in February but spent in January",
+        amount: 75.00,
+        category: food_category,
+        date: Date.new(2026, 1, 31),
+        created_at: Time.zone.local(2026, 2, 18, 11, 0, 0)
+      )
+
+      get "/api/expenses", params: { year: 2026, month: 2 }
+
+      json = JSON.parse(response.body)
+      expect(json.map { |expense| expense["id"] }).to eq(
+        [ same_date_expense.id, newer_expense.id, older_expense.id ]
+      )
     end
   end
 
